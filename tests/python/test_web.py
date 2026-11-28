@@ -185,3 +185,64 @@ def test_its_keys_can_be_renamed_or_turned_off(pages: tuple[Path, Path]) -> None
         assert until(d, lambda: "Go to:" in status())
         d.press("esc")
         assert until(d, lambda: "Go to:" not in status())
+
+
+def test_a_slow_page_does_not_hold_up_the_pane(pages: tuple[Path, Path]) -> None:
+    """A page still loading (here: a picture that takes its time) shows what it has,
+    and a new address goes at once — not after the old page is done."""
+    import functools
+    import http.server
+    import threading
+
+    folder = pages[0].parent
+    (folder / "slow.html").write_text(
+        "<!doctype html><meta charset=utf-8><title>Slow مرحبا</title>"
+        '<h1 style="font-size:80px">Slow page</h1><img src="/hang.png">',
+        encoding="utf-8",
+    )
+    (folder / "quick.html").write_text(
+        "<!doctype html><meta charset=utf-8><title>Quick 日本語 नमस्ते</title><h1>Quick</h1>",
+        encoding="utf-8",
+    )
+    release = threading.Event()
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            if self.path == "/hang.png":
+                release.wait(20)  # the page's "load" waits for this
+                self.send_error(404)
+                return
+            super().do_GET()
+
+    class Server(http.server.ThreadingHTTPServer):
+        daemon_threads = True
+
+        def handle_error(self, *args: object) -> None:
+            pass
+
+    server = Server(("127.0.0.1", 0), functools.partial(Handler, directory=str(folder)))
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    class Browser(StageApp):
+        def compose(self):
+            return [StagePane("web", id="w", url=f"http://127.0.0.1:{port}/slow.html")]
+
+    try:
+        with Browser().drive((80, 24)) as d:
+            web = d.app.query("#w").content
+            node = lambda: next(c for c in d.query("#w")["children"] if "frames" in c)
+            state = lambda: web.call("state")
+            assert until(d, lambda: state()["url"].endswith("/slow.html"), 10), state()
+            assert until(d, lambda: node()["frames"] > 0, 10), "pictures while it loads"
+            assert state()["loading"] and not release.is_set()
+            web.call("go", f"http://127.0.0.1:{port}/quick.html")
+            assert until(d, lambda: state()["title"] == "Quick 日本語 नमस्ते", 10), state()
+            assert node()["error"] is None and "couldn't" not in (node()["status"] or "")
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()

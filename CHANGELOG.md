@@ -11,6 +11,12 @@ All notable changes to this project are documented here. The format follows
   its surface. It downloads the free Khronos sample once (it is not part of stagetui),
   or takes a path to it.
 
+### Fixed
+- Web add-on: a page that is slow to finish loading (a picture or frame still coming)
+  no longer holds up the pane. Pictures, keys and clicks keep working, a new address
+  goes at once, and a page whose load signal was missed no longer stays blank for
+  30 seconds before showing a wrong "couldn't open" message.
+
 ## [1.0.0] — 2026-11-28
 
 stagetui 1.0: the first stable release. Everything in the docs works today on

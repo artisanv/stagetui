@@ -35,6 +35,7 @@ use chromiumoxide::cdp::browser_protocol::page::{
 };
 use chromiumoxide::cdp::browser_protocol::target::SessionId;
 use chromiumoxide::conn::Connection;
+use chromiumoxide::error::CdpError;
 use chromiumoxide::types::{CallId, CdpJsonEventMessage, Message};
 use chromiumoxide::{Browser, BrowserConfig, Command, Page};
 use futures::StreamExt;
@@ -407,6 +408,8 @@ struct Shared {
     loading: bool,
     events: Vec<(String, Value)>,
     trouble: Option<String>,
+    /// Counts the addresses asked for: an answer about an older one is let go.
+    going: u64,
     /// Asked to rest or wake, the page didn't answer: it may still be playing.
     stuck: bool,
 }
@@ -616,11 +619,13 @@ fn real_url(url: &str) -> bool {
 ///   puts `IN_EVERY_FRAME` in each, and runs scripts there when asked;
 /// - it watches for new windows the page opens (a link with `target=_blank`,
 ///   `window.open`) — they can't be seen, so it closes each and sends its
-///   address to `found`, to be shown in the pane instead.
+///   address to `found`, to be shown in the pane instead;
+/// - it opens addresses (`goes`) without waiting for the page to load.
 async fn watch(
     ws: String,
     ours: String,
     mut asks: tokio::sync::mpsc::UnboundedReceiver<Everywhere>,
+    mut goes: tokio::sync::mpsc::UnboundedReceiver<Goto>,
     found: UnboundedSender<String>,
 ) {
     let Ok(mut conn) = Connection::<CdpJsonEventMessage>::connect(&ws).await else {
@@ -651,6 +656,22 @@ async fn watch(
         json!({"targetId": ours, "flatten": true}),
     );
     let mut frames: HashSet<String> = HashSet::new();
+    // Our page's session, once attached (`Some(None)`: attaching failed).
+    let mut session: Option<Option<String>> = None;
+    // Addresses asked for before that, and those on their way (Chrome's answer to come).
+    let mut waiting: Vec<Goto> = Vec::new();
+    let mut going: HashMap<CallId, oneshot::Sender<Option<String>>> = HashMap::new();
+    let navigate = |conn: &mut Connection<CdpJsonEventMessage>,
+                    going: &mut HashMap<CallId, oneshot::Sender<Option<String>>>,
+                    session: &Option<String>,
+                    (url, reply): Goto| {
+        // Not sent: `reply` is dropped, and the pane goes chromiumoxide's way.
+        if let Some(s) = session
+            && let Some(id) = send(conn, "Page.navigate", Some(s), json!({"url": url}))
+        {
+            going.insert(id, reply);
+        }
+    };
     // New windows still blank, and since when (one that stays blank is closed).
     let mut blank: HashMap<String, Instant> = HashMap::new();
     // Scripts running in the frames: the answers still to come, the reply, the deadline.
@@ -679,9 +700,22 @@ async fn watch(
                     }
                     if Some(r.id) == attach {
                         // Our page: from now on, its cross-site frames come to us.
-                        if let Some(session) = r.result.as_ref().and_then(|v| v["sessionId"].as_str()) {
-                            send(&mut conn, "Target.setAutoAttach", Some(session), auto.clone());
+                        let ours = r.result.as_ref().and_then(|v| v["sessionId"].as_str()).map(String::from);
+                        if let Some(s) = &ours {
+                            send(&mut conn, "Target.setAutoAttach", Some(s), auto.clone());
                         }
+                        for to in waiting.drain(..) {
+                            navigate(&mut conn, &mut going, &ours, to);
+                        }
+                        session = Some(ours);
+                    }
+                    if let Some(reply) = going.remove(&r.id) {
+                        let why = match (&r.error, &r.result) {
+                            (Some(e), _) => Some(e.message.clone()),
+                            (None, Some(v)) => v["errorText"].as_str().map(String::from),
+                            (None, None) => None,
+                        };
+                        let _ = reply.send(why);
                     }
                     for (left, ..) in &mut runs {
                         left.remove(&r.id);
@@ -728,6 +762,10 @@ async fn watch(
                     }
                 }
                 Some(Err(_)) => {}
+            },
+            Some(to) = goes.recv() => match &session {
+                Some(ours) => navigate(&mut conn, &mut going, ours, to),
+                None => waiting.push(to),
             },
             ask = asks.recv() => {
                 let Some(Everywhere(js, reply)) = ask else { return };
@@ -843,20 +881,46 @@ async fn finish_load(page: &Page, shared: &Arc<Mutex<Shared>>) {
     s.events.push(("loaded".into(), json!(url)));
 }
 
+/// Asked of the watcher: open this address in our page; answer with Chrome's
+/// reason if it couldn't (`None`: it's on its way).
+type Goto = (String, oneshot::Sender<Option<String>>);
+
 /// Go somewhere. Only start it: the page events tell when it has loaded.
 /// (Waiting here would stop pictures, input and events until the page is done.)
-async fn go(page: &Page, shared: &Arc<Mutex<Shared>>, to: Go) {
+async fn go(page: &Page, shared: &Arc<Mutex<Shared>>, goes: &UnboundedSender<Goto>, to: Go) {
     match to {
         Go::To(url) => {
-            let trouble = match page.execute(NavigateParams::new(url.as_str())).await {
-                Ok(r) => r
-                    .result
-                    .error_text
-                    .clone()
-                    .map(|e| format!("couldn't open {url}: {e}")),
-                Err(e) => Some(format!("couldn't open {url}: {e}")),
+            // Through the watcher's own line: chromiumoxide answers a navigation
+            // only once the page has loaded (or after 30 s, if it missed that),
+            // and starts the next one only after that. Chrome itself answers as
+            // soon as the page is on its way.
+            let nth = {
+                let mut s = lock(shared);
+                s.going += 1;
+                s.trouble = None;
+                s.going
             };
-            lock(shared).trouble = trouble;
+            let (tx, rx) = oneshot::channel();
+            let _ = goes.send((url.clone(), tx));
+            let page = page.clone();
+            let shared = Arc::clone(shared);
+            tokio::spawn(async move {
+                let trouble = match rx.await {
+                    Ok(why) => why,
+                    // No watcher (it couldn't connect): chromiumoxide's way. Its
+                    // time-out says nothing the page's own events don't.
+                    Err(_) => match page.execute(NavigateParams::new(url.as_str())).await {
+                        Ok(r) => r.result.error_text.clone(),
+                        Err(CdpError::Timeout) => None,
+                        Err(e) => Some(e.to_string()),
+                    },
+                };
+                let mut s = lock(&shared);
+                // An answer for an address since left behind is let go.
+                if s.going == nth {
+                    s.trouble = trouble.map(|e| format!("couldn't open {url}: {e}"));
+                }
+            });
         }
         Go::Back => {
             try_script(page, "history.back()").await;
@@ -895,12 +959,14 @@ async fn drive(
     )
     .await;
     let (asks, asked) = unbounded_channel();
+    let (goes, gone) = unbounded_channel();
     let (found_tx, mut found) = unbounded_channel();
     let ours = page.target_id().inner().clone();
     tokio::spawn(watch(
         browser.websocket_address().clone(),
         ours,
         asked,
+        gone,
         found_tx,
     ));
     // While the pane is hidden: where to go once it's shown, and whether its
@@ -955,7 +1021,7 @@ async fn drive(
                 if cast.hidden {
                     later.push(Go::To(url));
                 } else {
-                    go(&page, &shared, Go::To(url)).await;
+                    go(&page, &shared, &goes, Go::To(url)).await;
                 }
             }
             Some(()) = done_rx.recv() => {
@@ -970,7 +1036,7 @@ async fn drive(
                 match cmd {
                     Cmd::Stop => break,
                     Cmd::Go(to) if cast.hidden => later.push(to),
-                    Cmd::Go(to) => go(&page, &shared, to).await,
+                    Cmd::Go(to) => go(&page, &shared, &goes, to).await,
                     Cmd::Resize(w, h) => {
                         let restart = cast.resize((w, h));
                         if cast.hidden {
@@ -992,7 +1058,7 @@ async fn drive(
                             }
                             screencast(&page, cast.size.0, cast.size.1).await;
                             for to in std::mem::take(&mut later) {
-                                go(&page, &shared, to).await;
+                                go(&page, &shared, &goes, to).await;
                             }
                         }
                         None => {}
