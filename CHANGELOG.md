@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format follows
   its surface. It downloads the free Khronos sample once (it is not part of stagetui),
   or takes a path to it.
 
+## stagetui-web [1.0.1] — 2026-11-28
+
+Only the web add-on changes (`pip install -U stagetui-web`); the others stay at 1.0.0.
+
 ### Fixed
 - Web add-on: a page that is slow to finish loading (a picture or frame still coming)
   no longer holds up the pane. Pictures, keys and clicks keep working, a new address

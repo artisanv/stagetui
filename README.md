@@ -79,14 +79,14 @@ blocks; `stagetui doctor` tells you what yours can do.
 
 ### Packages and releases
 
-Version 1.0.0 of every package, on PyPI and GitHub:
+The latest version of every package, on PyPI and GitHub:
 
 | Package | PyPI | GitHub release | Source |
 |---|---|---|---|
 | **stagetui** — the library | [pypi.org/project/stagetui/1.0.0](https://pypi.org/project/stagetui/1.0.0/) | [v1.0.0](https://github.com/artisanv/stagetui/releases/tag/v1.0.0) | [this repository](https://github.com/artisanv/stagetui) |
 | **stagetui-3d** — 3D models | [pypi.org/project/stagetui-3d/1.0.0](https://pypi.org/project/stagetui-3d/1.0.0/) | [3d-v1.0.0](https://github.com/artisanv/stagetui/releases/tag/3d-v1.0.0) | [crates/stagetui-3d](https://github.com/artisanv/stagetui/tree/main/crates/stagetui-3d) |
 | **stagetui-video** — video with sound | [pypi.org/project/stagetui-video/1.0.0](https://pypi.org/project/stagetui-video/1.0.0/) | [video-v1.0.0](https://github.com/artisanv/stagetui/releases/tag/video-v1.0.0) | [crates/stagetui-video](https://github.com/artisanv/stagetui/tree/main/crates/stagetui-video) |
-| **stagetui-web** — web pages | [pypi.org/project/stagetui-web/1.0.0](https://pypi.org/project/stagetui-web/1.0.0/) | [web-v1.0.0](https://github.com/artisanv/stagetui/releases/tag/web-v1.0.0) | [crates/stagetui-web](https://github.com/artisanv/stagetui/tree/main/crates/stagetui-web) |
+| **stagetui-web** — web pages | [pypi.org/project/stagetui-web/1.0.1](https://pypi.org/project/stagetui-web/1.0.1/) | [web-v1.0.1](https://github.com/artisanv/stagetui/releases/tag/web-v1.0.1) | [crates/stagetui-web](https://github.com/artisanv/stagetui/tree/main/crates/stagetui-web) |
 
 Every release, newest first: [github.com/artisanv/stagetui/releases](https://github.com/artisanv/stagetui/releases).
 

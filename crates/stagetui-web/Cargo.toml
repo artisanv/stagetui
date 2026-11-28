@@ -1,7 +1,7 @@
 [package]
 name = "stagetui-web"
 description = "The web add-on for stagetui: a real web page in a pane, from your own Chrome or Chromium."
-version.workspace = true
+version = "1.0.1"  # its own: a fix released on its own (the workspace is 1.0.0)
 edition.workspace = true
 license.workspace = true
 keywords.workspace = true
