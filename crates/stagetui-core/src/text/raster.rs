@@ -61,6 +61,9 @@ fn script_of(c: char) -> Option<Script> {
             Some(Script::Arabic)
         }
         0x0900..=0x097F | 0xA8E0..=0xA8FF => Some(Script::Devanagari),
+        // The direction marks a run starts with (LRM, RLM, embeddings, isolates)
+        // keep what follows them — a code comment's "#" — in its own font.
+        0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069 => Some(Script::Other),
         // Spaces, digits, punctuation and symbols (… — « » ✓) inherit the
         // surrounding run: a right-to-left word cut into two runs would come
         // out with its pieces in the wrong order.
@@ -259,6 +262,12 @@ mod tests {
             let r = runs(s);
             assert_eq!(r, vec![(s, Script::Arabic)], "{s}");
         }
+        // A direction mark keeps a leading "#" out of the Arabic run, as before.
+        let r = runs("\u{200E}# مرحبا…");
+        assert_eq!(
+            r,
+            vec![("\u{200E}# ", Script::Other), ("مرحبا…", Script::Arabic)]
+        );
         let r = runs("日本語… नमस्ते…");
         assert_eq!(
             r,
