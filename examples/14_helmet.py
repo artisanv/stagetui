@@ -3,7 +3,7 @@
 Run:   python examples/14_helmet.py [DamagedHelmet.glb]
 Needs: the 3D add-on: pip install stagetui-3d — and the internet, the first time
 Try:   drag to turn it · right-drag to move it · the mouse wheel zooms
-       Space stops (or starts) the spin · W shows the wires · R starts over
+       Space stops (or starts) the spin · w shows the wires · r starts over
 
 The helmet is a free sample model from the people behind glTF (Khronos). It is
 not part of stagetui: the first run downloads it (3.8 MB) and keeps it for next
@@ -67,18 +67,18 @@ Its scratches, dents and burns are
 | right-drag | move it |
 | wheel | zoom |
 | Space | spin or stop |
-| W | wires |
-| R | start over |
+| w | wires |
+| r | start over |
 
 Click the model first for the keys.
 
 ---
 
-*Damaged Helmet* by theblueturtle_
-([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)),
-rebuilt by ctxwing
-([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)):
-a Khronos glTF sample.
+*Damaged Helmet* by theblueturtle_,
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)
+— rebuilt by ctxwing,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+— a Khronos glTF sample.
 """
 
 
@@ -100,12 +100,13 @@ class Helmet(StageApp):
                 grow=1,
             ),
             StageBar(
-                "Drag to turn · wheel zoom · Space spin · W wires · R reset · Ctrl+Space q quit"
+                "Drag to turn · wheel zoom · Space spin · w wires · r reset · Ctrl+Space q quit"
             ),
         ]
 
     def loaded(self, info):
-        self.notify(f"{Path(info['path']).name}: {info['triangles']:,} triangles", icon="cube")
+        # The name without ".glb": the whole message fits in a toast.
+        self.notify(f"{Path(info['path']).stem}: {info['triangles']:,} triangles", icon="cube")
 
 
 if __name__ == "__main__":

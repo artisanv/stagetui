@@ -1,7 +1,7 @@
 [package]
 name = "stagetui-3d"
 description = "The 3D add-on for stagetui: look at glTF, OBJ and STL models in a pane and turn them with the mouse."
-version.workspace = true
+version = "1.0.0"  # its own: unchanged since 1.0.0 (the workspace is 1.0.1)
 edition.workspace = true
 license.workspace = true
 keywords.workspace = true

@@ -7,6 +7,7 @@ Try:   click a pane's title (▾) to switch what it shows — Terminal, Files, C
        switch a pane to Terminal, run `htop`, switch away and back: it is still running
        the tabs at the top are workspaces: click them, or Ctrl+Space then 1 / 2
        Ctrl+S saves the open workspace's layout; it comes back next time you start
+       (saved in ~/.config/stagetui/workspaces/workspace.json; on Windows under %APPDATA%)
 """
 
 import math
@@ -77,7 +78,7 @@ From the keyboard, press **Ctrl+Space**, then:
 | - | split top / bottom |
 | x | close the pane |
 | Tab | next pane |
-| 1, 2 | switch workspace (the tabs at the top) |
+| 1, 2 | switch workspace tab |
 
 Arrange things the way you like and press **Ctrl+S**: the layout is
 saved and comes back the next time you start this app.
@@ -109,17 +110,23 @@ class Workspace(StageApp):
                     "Agent": StageSplit(
                         [StagePane("chat", id="chat"), StagePane("terminal", id="shell")],
                     ),
-                }
+                },
+                id="workspaces",
             ),
             StageBar("Workspace · click a pane title to change it · Ctrl+S saves the layout"),
         ]
 
     def on_mount(self):
-        # Bring back the layout saved last time, if there is one.
-        try:
-            self.load_workspace()
-        except StageError:
-            pass
+        # Bring back the layouts saved last time. Each workspace tab is saved
+        # under its own name, so open the tabs one by one and load each layout.
+        tabs = self.query("#workspaces")
+        for number, name in enumerate(["Layout", "Agent"]):
+            tabs.update(active=number)
+            try:
+                self.load_workspace(name)
+            except StageError:
+                pass  # nothing saved for this tab yet
+        tabs.update(active=0)  # start on the first tab
 
     def save(self):
         file = self.save_workspace()

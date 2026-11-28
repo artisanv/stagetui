@@ -309,6 +309,11 @@ impl Widget for TreeView {
                     .unwrap_or(0);
                 self.select(parent, area)
             }
+            // An open folder: on to its first item.
+            c if c == open_key && rows[cur].parent => self.select(cur + 1, area),
+            // A file, or a closed folder at the top: nowhere to go, and the
+            // arrow stays in the tree (it doesn't jump to the next widget).
+            c if c == open_key || c == close_key => Reaction::Redraw,
             Code::Enter | Code::Char(' ') => self.set_expanded(cur, None),
             _ => Reaction::Ignored,
         }

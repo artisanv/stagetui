@@ -122,6 +122,14 @@ struct Toast {
     ttl: Duration,
 }
 
+/// What a toast's card shows: its icon, then the message.
+fn toast_text(t: &Toast) -> String {
+    match t.icon {
+        Some(i) => format!("{i}  {}", t.text),
+        None => t.text.clone(),
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 struct FrameClock {
     next: Duration,
@@ -2582,7 +2590,10 @@ impl Session {
                     .min(48)
                     .min(cols.saturating_sub(2))
                     .max(10);
-                let h = 3u16;
+                // Tall enough for the message as the card wraps it (up to 4 lines).
+                let inner = usize::from(w.saturating_sub(4)).max(1);
+                let lines = text::layout(&toast_text(t), inner, Direction::Ltr).len();
+                let h = 2 + lines.clamp(1, 4) as u16;
                 let x = if rtl { 1 } else { cols.saturating_sub(w + 2) };
                 let r = Rect::new(x, y, w, h).intersection(Rect::new(0, 0, cols, rows));
                 y += h;
@@ -2605,11 +2616,7 @@ impl Session {
             th.accent = t.accent;
             let local = Rect::new(0, 0, rect.width, rect.height);
             let mut sub = Frame::transparent(local, theme.bg);
-            let content = match t.icon {
-                Some(i) => format!("{i}  {}", t.text),
-                None => t.text.clone(),
-            };
-            card.content = content;
+            card.content = toast_text(t);
             card.icon = None;
             let hints = [];
             card.paint(
@@ -2755,7 +2762,7 @@ impl Session {
             .filter(|i| {
                 let n = &self.tree.nodes[*i];
                 n.visible
-                    && n.bounds.width > 0
+                    && (n.bounds.width > 0 || self.can_reveal(*i))
                     && self.can_focus(*i)
                     && match window {
                         Some(c) => self.within(*i, c),
@@ -2824,6 +2831,23 @@ impl Session {
     }
 
     /// Scroll so that node `i` is visible.
+    /// Out of view, but focusing it scrolls it into view: it is laid out (not
+    /// on a hidden tab) inside something that scrolls.
+    fn can_reveal(&self, i: usize) -> bool {
+        let n = &self.tree.nodes[i];
+        if n.rect.w == 0 || n.rect.h == 0 {
+            return false;
+        }
+        let mut cur = n.parent;
+        while let Some(p) = cur {
+            if self.tree.nodes[p].clone_geometry().scrolls {
+                return true;
+            }
+            cur = self.tree.nodes[p].parent;
+        }
+        !self.in_modal(i) && self.laid.content_rows > self.laid.content.height
+    }
+
     fn reveal(&mut self, i: usize) {
         let target = self.tree.nodes[i].rect;
         let mut cur = self.tree.nodes[i].parent;
@@ -2963,8 +2987,11 @@ impl Session {
             self.user_quit();
             return;
         }
-        // 1. The focused widget (or its open dropdown).
-        if let Some(f) = self.focus {
+        // 1. The focused widget (or its open dropdown). The tab keys switch tabs
+        // from anywhere: a table, tree or log would take Ctrl+PgDn for PgDn.
+        // (A shell pane got its keys above.)
+        let tab_key = self.keys.is("next_tab", &k) || self.keys.is("previous_tab", &k);
+        if let Some(f) = self.focus.filter(|_| !tab_key) {
             let area = self.tree.nodes[f].bounds;
             let r = self.tree.nodes[f]
                 .kind
@@ -3614,7 +3641,28 @@ impl Session {
     /// Remove a widget (closing a pane joins the split back together).
     pub fn remove(&mut self, target: &str) -> Result<()> {
         let i = self.target(target)?;
-        let next = if self.focus.is_some_and(|f| self.within(f, i)) {
+        // An open dialog among what goes: the focus goes back to where it was
+        // before the dialog opened, as when it's hidden (else typing a "q"
+        // next would quit).
+        let mut back = None;
+        let mut gone = false;
+        let mut k = 0;
+        while k < self.modal_return.len() {
+            let (m, before) = self.modal_return[k];
+            if self.within(m, i) {
+                if !gone {
+                    back = before;
+                    gone = true;
+                }
+                self.modal_return.remove(k);
+            } else {
+                k += 1;
+            }
+        }
+        let back = back.filter(|b| !self.within(*b, i) && self.tree.nodes[*b].alive);
+        let next = if back.is_some() {
+            back
+        } else if self.focus.is_some_and(|f| self.within(f, i)) {
             let list = self.focusables();
             let pos = list.iter().position(|x| self.within(*x, i));
             pos.and_then(|p| {
@@ -4250,6 +4298,24 @@ mod tests {
     }
 
     #[test]
+    fn removing_an_open_dialog_gives_the_focus_back() {
+        let mut s = session(
+            r#"{"children":[{"type":"input","props":{"id":"prompt"}},{"type":"button","content":"Other","props":{"id":"other"}},{"type":"modal","props":{"id":"m","title":"مسموح؟"},"children":[{"type":"button","content":"Yes 日本語","props":{"id":"yes"}}]}]}"#,
+        );
+        s.frame(60, 20);
+        s.focus("#prompt").unwrap();
+        s.set_shown("#m", true).unwrap();
+        s.frame(60, 20);
+        assert_eq!(s.focused().unwrap().1, "yes");
+        s.remove("#m").unwrap();
+        s.frame(60, 20);
+        assert_eq!(s.focused().unwrap().1, "prompt", "back where it was");
+        s.type_text("quick नमस्ते");
+        assert!(!s.quit_requested(), "the q was typed, not a quit");
+        assert_eq!(s.value("#prompt").unwrap(), json!("quick नमस्ते"));
+    }
+
+    #[test]
     fn modal_hides_pictures_underneath() {
         let img = mem_image(80, 80);
         let mut s = session(&format!(
@@ -4386,6 +4452,97 @@ mod tests {
         assert!(s.tree_json(60, 12)["toasts"][0] == "تم الحفظ");
         s.advance(Duration::from_secs(3));
         assert!(s.tree_json(60, 12).get("toasts").is_none(), "toasts expire");
+    }
+
+    #[test]
+    fn a_long_toast_shows_all_of_its_message() {
+        let mut s = session(r#"{"children":[{"type":"text","content":"x"}]}"#);
+        let msg = "stagetui-DamagedHelmet مرحبا.glb: 15,452 triangles 日本語 नमस्ते";
+        s.notify(msg, Some("cube"), None, Duration::from_secs(5))
+            .unwrap();
+        s.settle(100, 30);
+        let screen = s.frame(100, 30).text();
+        for word in [
+            "stagetui-DamagedHelmet",
+            "15,452",
+            "triangles",
+            "日本語",
+            "नमस्ते",
+        ] {
+            assert!(screen.contains(word), "{word} is shown:\n{screen}");
+        }
+        // A short one stays one line tall.
+        let mut s = session(r#"{"children":[{"type":"text","content":"x"}]}"#);
+        s.notify("Saved", Some("check"), None, Duration::from_secs(5))
+            .unwrap();
+        s.frame(100, 30);
+        assert_eq!(s.toast_rects()[0].height, 3);
+    }
+
+    #[test]
+    fn tab_reaches_widgets_scrolled_out_of_view() {
+        let mut s = session(
+            r#"{"children":[{"type":"checkbox","content":"مرحبا 0","props":{"id":"c0"}},{"type":"checkbox","content":"日本語 1","props":{"id":"c1"}},{"type":"checkbox","content":"नमस्ते 2","props":{"id":"c2"}},{"type":"checkbox","content":"مرحبا 3","props":{"id":"c3"}},{"type":"checkbox","content":"日本語 4","props":{"id":"c4"}},{"type":"checkbox","content":"नमस्ते 5","props":{"id":"c5"}},{"type":"checkbox","content":"مرحبا 6","props":{"id":"c6"}},{"type":"checkbox","content":"日本語 7","props":{"id":"c7"}},{"type":"checkbox","content":"नमस्ते 8","props":{"id":"c8"}},{"type":"checkbox","content":"مرحبا 9","props":{"id":"c9"}},{"type":"checkbox","content":"日本語 10","props":{"id":"c10"}},{"type":"checkbox","content":"नमस्ते 11","props":{"id":"c11"}}]}"#,
+        );
+        s.frame(60, 8);
+        let mut seen = Vec::new();
+        for _ in 0..12 {
+            s.press("tab").unwrap();
+            s.frame(60, 8);
+            let i = s.focus.unwrap();
+            let id = s.tree().nodes[i].id.clone();
+            assert!(
+                s.tree().nodes[i].bounds.width > 0,
+                "{id} was scrolled into view"
+            );
+            seen.push(id);
+        }
+        let all: std::collections::HashSet<_> = seen.iter().collect();
+        assert_eq!(all.len(), 12, "every checkbox: {seen:?}");
+    }
+
+    #[test]
+    fn arrows_in_a_tree_stay_in_the_tree() {
+        let mut s = session(
+            r#"{"children":[{"type":"tree","content":[{"label":"مجلد","expanded":true,"children":["日本語.txt","नमस्ते.md"]},"b"],"props":{"id":"t"}},{"type":"input","props":{"id":"after"}}]}"#,
+        );
+        s.frame(60, 12);
+        s.press("tab").unwrap();
+        s.frame(60, 12);
+        assert_eq!(s.focused().unwrap().1, "t");
+        for k in ["right", "right", "right", "left", "left", "left"] {
+            // open folder → its first file → (a file: stays) → up to the folder → closes it → stays
+            s.press(k).unwrap();
+            s.frame(60, 12);
+            assert_eq!(s.focused().unwrap().1, "t", "after {k}");
+        }
+    }
+
+    #[test]
+    fn the_tab_keys_work_from_a_table_or_tree() {
+        let mut s = session(
+            r#"{"children":[{"type":"tabs","children":[
+                {"type":"stage","props":{"title":"A"},"children":[{"type":"input","props":{"id":"a"}}]},
+                {"type":"stage","props":{"title":"B"},"children":[{"type":"table","content":[["مرحبا"],["日本語"],["नमस्ते"],["d"],["e"],["f"],["g"],["h"],["i"],["j"],["k"],["l"]],"props":{"id":"t"}}]},
+                {"type":"stage","props":{"title":"C"},"children":[{"type":"input","props":{"id":"c"}}]}]}]}"#,
+        );
+        s.frame(60, 10);
+        s.press("ctrl+pagedown").unwrap();
+        s.frame(60, 10);
+        assert_eq!(s.focused().unwrap().1, "t", "the table has the focus");
+        s.press("pagedown").unwrap();
+        s.press("ctrl+pagedown").unwrap();
+        s.frame(60, 10);
+        assert_eq!(
+            s.focused().unwrap().1,
+            "c",
+            "on to the next tab, not a page down"
+        );
+        s.press("ctrl+pageup").unwrap();
+        s.frame(60, 10);
+        s.press("ctrl+pageup").unwrap();
+        s.frame(60, 10);
+        assert_eq!(s.focused().unwrap().1, "a");
     }
 
     #[test]

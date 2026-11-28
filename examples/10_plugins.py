@@ -55,7 +55,7 @@ class AddOns(StageApp):
                     StagePane("video", id="video", path=sample_video()),
                 ]
             ),
-            StageBar("Click the heart · right: the Video add-on (missing? Enter installs it)"),
+            StageBar("Click the circle · right: the Video add-on (missing? Enter installs it)"),
         ]
 
     def colored(self, color):

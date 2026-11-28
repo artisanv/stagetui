@@ -1163,13 +1163,26 @@ impl Tree {
                         s.ratios.iter_mut().for_each(|r| *r /= sum);
                     }
                 }
-                if matches!(self.nodes[p].kind, Kind::Split(_)) && self.nodes[p].children.len() == 1
+                if matches!(self.nodes[p].kind, Kind::Split(_))
+                    && self.nodes[p].children.len() == 1
+                    && self.fills_alone(p)
                 {
                     self.collapse(p);
                 }
             }
         }
         self.refresh_panes();
+    }
+
+    /// The only child left in a split still fills the space on its own: it is
+    /// in an outer split, or a pane or split itself. (A lone card at the top would
+    /// shrink to fit its text, so the split stays around it — keeping its id too.)
+    fn fills_alone(&self, split: usize) -> bool {
+        let only = self.nodes[split].children[0];
+        self.nodes[split]
+            .parent
+            .is_some_and(|g| matches!(self.nodes[g].kind, Kind::Split(_)))
+            || matches!(self.nodes[only].kind, Kind::Split(_) | Kind::Pane(_))
     }
 
     /// Replace a one-pane split by its only child.
@@ -2010,9 +2023,10 @@ mod tests {
         assert_eq!(t.nodes[a].parent, Some(root), "one-pane split collapses");
         t.remove(b);
         t.remove(c2);
-        assert_eq!(t.roots, vec![a]);
-        assert_eq!(t.nodes[a].parent, None);
-        assert_eq!(t.preorder(), vec![a]);
+        // The last card stays in its split, which fills the screen.
+        assert_eq!(t.roots, vec![root]);
+        assert_eq!(t.nodes[a].parent, Some(root));
+        assert_eq!(t.preorder(), vec![root, a]);
     }
 
     #[test]

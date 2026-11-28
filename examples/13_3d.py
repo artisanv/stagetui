@@ -3,7 +3,7 @@
 Run:   python examples/13_3d.py [model.glb | model.gltf | model.obj | model.stl]
 Needs: the 3D add-on: pip install stagetui-3d
 Try:   drag to turn it · right-drag to move it · the mouse wheel zooms
-       Space stops (or starts) the spin · W shows the wires · R starts over
+       Space stops (or starts) the spin · w shows the wires · r starts over
        with no file, it makes a colorful knot to look at
 """
 
@@ -70,9 +70,9 @@ processor — no graphics card needed.
 | right-drag | move it |
 | wheel | zoom |
 | Space | spin or stop |
-| W | wires |
-| G | grid |
-| R | start over |
+| w | wires |
+| g | grid |
+| r | start over |
 
 Click the model first for the keys.
 """
@@ -92,7 +92,7 @@ class Viewer(StageApp):
                 grow=1,
             ),
             StageBar(
-                "Drag to turn · wheel zoom · Space spin · W wires · R reset · Ctrl+Space q quit"
+                "Drag to turn · wheel zoom · Space spin · w wires · r reset · Ctrl+Space q quit"
             ),
         ]
 

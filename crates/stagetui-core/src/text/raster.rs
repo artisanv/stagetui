@@ -48,7 +48,7 @@ pub enum HAlign {
     Right,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Script {
     Arabic,
     Devanagari,
@@ -61,8 +61,10 @@ fn script_of(c: char) -> Option<Script> {
             Some(Script::Arabic)
         }
         0x0900..=0x097F | 0xA8E0..=0xA8FF => Some(Script::Devanagari),
-        // Spaces, digits and punctuation inherit the surrounding run.
-        _ if c.is_whitespace() || c.is_ascii_digit() || c.is_ascii_punctuation() => None,
+        // Spaces, digits, punctuation and symbols (… — « » ✓) inherit the
+        // surrounding run: a right-to-left word cut into two runs would come
+        // out with its pieces in the wrong order.
+        _ if c.is_whitespace() || c.is_ascii_digit() || !c.is_alphanumeric() => None,
         _ => Some(Script::Other),
     }
 }
@@ -245,6 +247,22 @@ mod tests {
         assert_eq!(
             r.iter().map(|(t, _)| *t).collect::<String>(),
             "Hello مرحبا 123 नमस्ते"
+        );
+    }
+
+    #[test]
+    fn symbols_stay_in_the_word_they_belong_to() {
+        // "…" after an Arabic word is part of its run: drawn on its left end,
+        // not between the words.
+        for s in ["اكتب هنا…", "مرحبا — أهلاً", "«مرحبا»", "✓ تم الحفظ"]
+        {
+            let r = runs(s);
+            assert_eq!(r, vec![(s, Script::Arabic)], "{s}");
+        }
+        let r = runs("日本語… नमस्ते…");
+        assert_eq!(
+            r,
+            vec![("日本語… ", Script::Other), ("नमस्ते…", Script::Devanagari)]
         );
     }
 

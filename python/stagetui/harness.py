@@ -179,6 +179,8 @@ class StageChat(_Callable):
 
     def _message(self, method: str, index: int, **fields: Any) -> None:
         if self._core() is None:
+            if index >= len(self._content):
+                return  # the chat was closed (its pane's ×): nothing left to write to
             m = self._content[index]
             if method == "append" and "tool" in m:
                 m["tool"]["output"] = m["tool"].get("output", "") + fields["text"]

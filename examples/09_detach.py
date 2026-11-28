@@ -2,7 +2,6 @@
 
 Run:   stagetui start examples/09_detach.py
 Try:   Ctrl+Space, then o   the focused pane opens in its own terminal window
-                            (Ctrl+Shift+D too, in terminals that can tell it apart)
        close that window    the pane snaps back, nothing lost
        Ctrl+Space, then d   you get your terminal back; the agent keeps working
        stagetui sessions    it is listed as "night-shift"
@@ -32,7 +31,8 @@ STEPS = [
 
 class NightShift(StageApp):
     theme = "aurora-dark"
-    BINDINGS = [("ctrl+shift+d", "pop_out", "Pop out")]
+    # No shortcut of our own for popping out: the shell has the focus, and a shell
+    # gets every key but the prefix (Ctrl+Shift+D would reach it as Ctrl+D and end it).
 
     def compose(self):
         self.progress = StageProgress(0, label="Starting…")
@@ -46,9 +46,10 @@ class NightShift(StageApp):
             StageBar("Ctrl+Space, then: o pop a pane out · d detach · q leave"),
         ]
 
-    @property
-    def log(self):
-        return self.query("#steps").content
+    def write(self, text):
+        """Add a line to the Log pane — if it is still open (every pane has a ×)."""
+        if any(pane["id"] == "steps" for pane in self.panes()):
+            self.query("#steps").content.append(f"{time.strftime('%H:%M:%S')}  {text}")
 
     def on_mount(self):
         self.background(self.work())
@@ -59,9 +60,9 @@ class NightShift(StageApp):
             for step in STEPS:
                 done += 1
                 self.progress.update(STEPS.index(step) / len(STEPS), label=step)
-                self.log.append(f"{time.strftime('%H:%M:%S')}  #{done}  {step}")
+                self.write(f"#{done}  {step}")
                 await asyncio.sleep(1.5)
-            self.log.append(f"{time.strftime('%H:%M:%S')}  OK  round finished, starting again")
+            self.write("OK  round finished, starting again")
 
 
 if __name__ == "__main__":

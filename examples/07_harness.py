@@ -56,12 +56,18 @@ class Harness(StageApp):
     ]
 
     def compose(self):
+        # The panes the agent writes to, by what they show (see pane() below).
+        self.agent_panes = {
+            "chat": StagePane("chat", id="chat"),
+            "diff": StagePane("diff", id="changes"),
+            "terminal": StagePane("terminal", id="shell"),
+        }
         return [
             StageSplit(
                 [
-                    StagePane("chat", id="chat"),
+                    self.agent_panes["chat"],
                     StageSplit(
-                        [StagePane("diff", id="changes"), StagePane("terminal", id="shell")],
+                        [self.agent_panes["diff"], self.agent_panes["terminal"]],
                         direction="vertical",
                     ),
                 ],
@@ -76,13 +82,28 @@ class Harness(StageApp):
                     ("clear", "Clear the conversation"),
                 ],
                 on_submit=self.ask,
+                id="prompt",
             ),
             StageBar("Pretend agent · no AI connected"),
         ]
 
+    def pane(self, kind):
+        """The pane that shows `kind` ("chat", "diff" or "terminal").
+
+        People can switch any pane to something else, or close it, from its
+        title bar: the agent brings back the one it needs.
+        """
+        pane = self.agent_panes[kind]
+        if pane.content is None:  # closed with its ×: open a new one
+            first = self.query("#" + self.panes()[0]["id"])
+            pane = self.agent_panes[kind] = first.split(StagePane(kind))
+        elif pane.type != kind:
+            pane.switch(kind)  # it shows something else now: show this again
+        return pane
+
     @property
     def chat(self):
-        return self.query("#chat").content
+        return self.pane("chat").content
 
     def on_mount(self):
         msg = self.chat.add("assistant")
@@ -137,13 +158,15 @@ class Harness(StageApp):
             choice = await self.ask_permission(
                 "Run this command in the shell?", tool="bash", args={"cmd": cmd}
             )
+            # Answered: typing goes back to the prompt (else a "q" would quit the app).
+            self.query("#prompt").focus()
             if choice == "deny":
                 self.chat.add("system", f"Denied: `{cmd}`")
                 return
-            self.query("#shell").content.send(cmd + "\n")
+            self.pane("terminal").content.send(cmd + "\n")
             self.chat.add("system", f"Ran `{cmd}` in the shell →")
         elif name == "diff":
-            self.query("#changes").set_type("diff", old=BEFORE, new=AFTER, path="hello.py")
+            self.pane("diff").set_type("diff", old=BEFORE, new=AFTER, path="hello.py")
             self.chat.add(
                 "assistant",
                 "I propose two changes to `hello.py` (on the right). "

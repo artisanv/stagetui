@@ -62,7 +62,7 @@ def orbit(canvas, t):
 
 class Gallery(StageApp):
     theme = "aurora-dark"
-    accent = "violet"
+    # No fixed accent color: every theme (Ctrl+T) brings its own, easy to read.
     BINDINGS = [
         ("ctrl+t", "next_theme", "Theme"),
         ("f1", "about", "About"),

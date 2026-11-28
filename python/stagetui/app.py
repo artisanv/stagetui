@@ -176,19 +176,22 @@ class StageApp:
     def query(self, selector: str) -> _Widget:
         """The widget with this id: ``app.query("#chat")``."""
         wanted = selector.removeprefix("#")
-        for w in self._widgets.values():
-            if w.id == wanted:
-                return w
         core = self._core
         if core is not None:
+            # What is on screen now: a pane closed with its × is gone, and a new
+            # widget may have taken its id.
             found = core.find(f"#{wanted}")
             if found is not None and found[0] in self._widgets:
                 return self._widgets[found[0]]
             if found is not None:
                 return self._remote(found[1])
+        else:
+            for w in self._widgets.values():
+                if w.id == wanted:
+                    return w
         raise _error(
             f'No widget matches "{selector}"',
-            'queries look widgets up by id, like "#chat"',
+            'queries look widgets up by id, like "#chat" (a closed pane is gone)',
             "check the id= you gave the widget (ids are case-sensitive)",
         )
 

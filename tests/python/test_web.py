@@ -246,3 +246,28 @@ def test_a_slow_page_does_not_hold_up_the_pane(pages: tuple[Path, Path]) -> None
         release.set()
         server.shutdown()
         server.server_close()
+
+
+def test_an_address_that_fails_is_not_a_page(pages: tuple[Path, Path]) -> None:
+    """Chrome's error page (its title is just the host's name) isn't reported as a
+    loaded page: no title, never chrome-error://, and the status line says why."""
+    titles: list[str] = []
+
+    class Browser(StageApp):
+        def compose(self):
+            return [
+                StagePane("web", id="w", url="http://nothere.invalid/مرحبا", on_title=titles.append)
+            ]
+
+    with Browser().drive((80, 24)) as d:
+        web = d.app.query("#w").content
+        node = lambda: next(c for c in d.query("#w")["children"] if "frames" in c)
+        assert until(d, lambda: "couldn't open" in (node()["status"] or ""), 20), node()
+        deadline = time.monotonic() + 3  # time for an error page to come, if it does
+        while time.monotonic() < deadline:
+            d.wait(0.1)
+            state = web.call("state")
+            assert not state["url"].startswith("chrome-error"), state
+            assert state["title"] == "", (state, titles)
+        assert not any(titles), titles
+        assert node()["error"] is None

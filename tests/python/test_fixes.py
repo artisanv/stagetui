@@ -131,12 +131,44 @@ def test_the_splits_example_counts_its_panes() -> None:
         d.press("ctrl+space")
         d.press("x")  # the prefix way runs the app's own close too
         assert status(d) == "1 pane"
+        # The pane left grows back to fill the screen (not a small card).
+        last = d.query("#" + app.pane_ids()[0])["bounds"]
+        assert last["w"] >= 95 and last["h"] >= 20, last
         d.press("tab")
         d.press("x")
         assert status(d) == "1 pane", "the last pane stays"
         assert any("last pane" in t for t in d.snapshot().tree["toasts"])
         d.press("|")
         assert status(d) == "2 panes"
+
+
+def test_a_pane_closed_on_screen_is_gone_for_the_app_too() -> None:
+    """query() answers with what is on screen: a pane closed with its × raises a
+    clear error (not an object whose content is gone), and a new pane can take
+    its id."""
+
+    class Two(StageApp):
+        def compose(self):
+            return [
+                StageSplit(
+                    [
+                        StagePane("markdown", id="notes", text=TEXT),
+                        StagePane("markdown", id="other", text="日本語"),
+                    ]
+                )
+            ]
+
+    app = Two()
+    with app.drive((100, 24)) as d:
+        app.query("#notes").remove()
+        d.wait(0.1)
+        with pytest.raises(ts.StageError) as gone:
+            app.query("#notes")
+        assert "closed pane" in str(gone.value)
+        app.query("#other").split(StagePane("markdown", id="notes", text="नमस्ते"))
+        d.wait(0.1)
+        again = app.query("#notes")
+        assert again.content is not None and "नमस्ते" in d.snapshot().text
 
 
 @pytest.mark.parametrize(
@@ -537,3 +569,19 @@ def test_an_error_in_the_app_is_shown_once_without_asyncio_noise(tmp_path: Path)
     assert text.count("Traceback (most recent call last)") == 1, text[-3000:]
     assert "During handling" not in text and "no running event loop" not in text
     assert "ValueError: " + TEXT in text
+
+
+def test_writing_to_a_closed_chat_does_nothing() -> None:
+    """An answer still streaming when its chat pane is closed doesn't crash the app."""
+
+    class Talk(StageApp):
+        def compose(self):
+            return [StageSplit([StagePane("chat", id="chat"), StagePane("markdown", text="x")])]
+
+    app = Talk()
+    with app.drive((100, 24)) as d:
+        msg = app.query("#chat").content.add("assistant", TEXT)
+        app.query("#chat").remove()
+        d.wait(0.1)
+        msg.append(" more मज़ा")  # no error: there's nothing left to write to
+        msg.update("日本語")

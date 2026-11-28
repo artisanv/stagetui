@@ -3,7 +3,7 @@
 Run:   python examples/11_video.py path/to/movie.mp4
        (no file? it makes a short test clip with ffmpeg)
 Needs: the video add-on: pip install stagetui-video
-Try:   Space pause · ← → seek (Shift: 30 s) · ↑ ↓ volume · M mute · Home start over
+Try:   Space pause · ← → seek (Shift: 30 s) · ↑ ↓ volume · m mute · Home start over
        click the video to pause, scroll the wheel for volume
        click ↗ in the pane's title to open it in its own window
 """
@@ -28,7 +28,7 @@ anything else from its menu (click the title).
 | Space | pause / play |
 | ← → | seek 5 s |
 | ↑ ↓ | volume |
-| M | mute |
+| m | mute |
 """
 
 
@@ -41,7 +41,13 @@ def demo_clip() -> str:
     except ImportError:
         ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
-        sys.exit("Give a video file: python examples/11_video.py movie.mp4")
+        # No ffmpeg usually means no video add-on either (it brings ffmpeg along).
+        sys.exit(
+            "Could not make the test clip.\n"
+            "  Why: no video file was given, and there is no ffmpeg here to make one\n"
+            "  Fix: install the video add-on (it brings ffmpeg): pip install stagetui-video\n"
+            "       or give a video file: python examples/11_video.py movie.mp4"
+        )
     out = Path(tempfile.gettempdir()) / "stagetui-demo-clip.mp4"
     if not out.exists():
         subprocess.run(
@@ -71,7 +77,7 @@ class Cinema(StageApp):
                 ratio=[3, 1],
                 grow=1,
             ),
-            StageBar("Space pause · ← → seek · ↑ ↓ volume · M mute · q quit"),
+            StageBar("Space pause · ← → seek · ↑ ↓ volume · m mute · q quit"),
         ]
 
     def ended(self, path):

@@ -279,3 +279,25 @@ def test_the_helmet_example_downloads_once_and_explains_failures(
     with pytest.raises(SystemExit) as wrong:
         helmet()
     assert "not a .glb model" in str(wrong.value) and not kept.exists()
+
+
+def test_the_status_line_shapes_arabic_like_the_bar(models: dict[str, Path]) -> None:
+    """The line under the model names the file: Arabic in it is joined and in order."""
+    from stagetui import StageBar
+
+    name = models["obj"].name
+
+    class Viewer(StageApp):
+        def compose(self):
+            return [
+                StagePane("3d", id="m", path=str(models["obj"]), spin=False),
+                StageBar(name, hints=False),
+            ]
+
+    with Viewer().drive((100, 24)) as d:
+        node = lambda: d.query("#m")["children"][0]
+        assert until(d, lambda: "triangles" in (node()["status"] or ""))
+        d.wait(0.2)
+        rows = d.snapshot().text.splitlines()
+        shaped = rows[-1].strip()  # the bar: shaped, in reading order
+        assert any(shaped in row for row in rows[:-1]), (shaped, rows)

@@ -855,6 +855,11 @@ fn picture(data: &str) -> Option<Frame> {
     })
 }
 
+/// Chrome's page for an address that couldn't be opened.
+fn error_page(url: &str) -> bool {
+    url.starts_with("chrome-error://")
+}
+
 /// The page finished loading: read the title and address together, so they always match.
 async fn finish_load(page: &Page, shared: &Arc<Mutex<Shared>>) {
     let title = tokio::time::timeout(QUICK, page.get_title())
@@ -870,6 +875,15 @@ async fn finish_load(page: &Page, shared: &Arc<Mutex<Shared>>) {
         .flatten();
     let mut s = lock(shared);
     s.loading = false;
+    if url.as_deref().is_some_and(error_page) {
+        // It didn't open (the status line says why): its error page's title
+        // (the host's name) isn't a page title, and nothing loaded.
+        if !s.title.is_empty() {
+            s.title.clear();
+            s.events.push(("title".into(), json!("")));
+        }
+        return;
+    }
     if let Some(url) = url {
         s.url = url;
     }
@@ -993,10 +1007,15 @@ async fn drive(
             Some(n) = navs.next() => {
                 if n.frame.parent_id.is_none() {
                     {
+                        // Chrome's own error page: the address is the one that failed.
+                        let url = match &n.frame.unreachable_url {
+                            Some(failed) if error_page(&n.frame.url) => failed.clone(),
+                            _ => n.frame.url.clone(),
+                        };
                         let mut s = lock(&shared);
-                        s.url = n.frame.url.clone();
+                        s.url = url.clone();
                         s.loading = true;
-                        s.events.push(("navigated".into(), json!(n.frame.url)));
+                        s.events.push(("navigated".into(), json!(url)));
                     }
                     // One already on its way when the pane hid: the new page rests too.
                     if cast.hidden {

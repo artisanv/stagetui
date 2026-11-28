@@ -258,7 +258,9 @@ from stagetui import StageApp, StagePane, StageSplit
 
 
 class Desk(StageApp):
-    BINDINGS = [("ctrl+shift+d", "pop_out", "Pop out")]  # one key for it
+    # One key for it (not while a shell pane has the focus: a shell gets every
+    # key but Ctrl+Space, so there press Ctrl+Space, then o).
+    BINDINGS = [("ctrl+shift+d", "pop_out", "Pop out")]
 
     def compose(self):
         return [StageSplit([StagePane("chat", id="chat"), StagePane("terminal", id="shell")])]

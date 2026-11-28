@@ -8,7 +8,7 @@
 //! Streaming: everything before the last finished block is cached, so
 //! `append()` only re-renders the block being written.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use ratatui_core::layout::Rect;
@@ -85,8 +85,27 @@ fn cells(s: &str) -> usize {
 }
 
 /// Greedy word wrap of styled segments into lines of at most `width` cells.
+/// A word can run across segments — "(", a link, ")," — and moves as one, so
+/// a line never starts with the ")," stuck to a link.
 fn wrap(segs: &[Seg], width: usize) -> Vec<Vec<Seg>> {
     let width = width.max(1);
+    // Words as pieces of segments; `true`: the word starts a new line ('\n').
+    let mut words: Vec<(bool, Vec<(&str, &Seg)>)> = vec![(false, Vec::new())];
+    for seg in segs {
+        for (i, part) in seg.text.split('\n').enumerate() {
+            if i > 0 {
+                words.push((true, Vec::new()));
+            }
+            for piece in part.split_inclusive(' ') {
+                if let Some((_, word)) = words.last_mut() {
+                    word.push((piece, seg));
+                }
+                if piece.ends_with(' ') {
+                    words.push((false, Vec::new()));
+                }
+            }
+        }
+    }
     let mut lines: Vec<Vec<Seg>> = vec![Vec::new()];
     let mut used = 0usize;
     let push = |lines: &mut Vec<Vec<Seg>>, text: &str, seg: &Seg| {
@@ -102,41 +121,46 @@ fn wrap(segs: &[Seg], width: usize) -> Vec<Vec<Seg>> {
             }),
         }
     };
-    for seg in segs {
-        for (i, part) in seg.text.split('\n').enumerate() {
-            if i > 0 {
-                lines.push(Vec::new());
-                used = 0;
-            }
-            for word in part.split_inclusive(' ') {
-                let w = cells(word.trim_end());
-                let full = cells(word);
-                if used > 0 && used + w > width {
-                    lines.push(Vec::new());
-                    used = 0;
-                }
-                if used == 0 && word.trim().is_empty() {
-                    continue; // no leading spaces on a wrapped line
-                }
-                if w > width {
-                    // A very long word: cut it.
-                    for piece in text::split_graphemes(word.trim_end(), width) {
-                        if used > 0 {
-                            lines.push(Vec::new());
-                        }
-                        used = cells(&piece);
-                        push(&mut lines, &piece, seg);
-                    }
-                    if word.ends_with(' ') && used < width {
-                        push(&mut lines, " ", seg);
-                        used += 1;
-                    }
-                    continue;
-                }
-                push(&mut lines, word, seg);
-                used += full;
-            }
+    for (hard, word) in words {
+        if hard {
+            lines.push(Vec::new());
+            used = 0;
         }
+        let whole: String = word.iter().map(|(piece, _)| *piece).collect();
+        let w = cells(whole.trim_end());
+        if used > 0 && used + w > width {
+            lines.push(Vec::new());
+            used = 0;
+        }
+        if whole.trim().is_empty() && (used == 0 || whole.is_empty()) {
+            continue; // no leading spaces on a wrapped line
+        }
+        if w > width {
+            // A very long word: cut it, filling each line.
+            for (piece, seg) in &word {
+                for cut in text::split_graphemes(piece.trim_end(), width) {
+                    let cw = cells(&cut);
+                    if used > 0 && used + cw > width {
+                        lines.push(Vec::new());
+                        used = 0;
+                    }
+                    used += cw;
+                    push(&mut lines, &cut, seg);
+                }
+            }
+            if let Some((_, seg)) = word.last()
+                && whole.ends_with(' ')
+                && used < width
+            {
+                push(&mut lines, " ", seg);
+                used += 1;
+            }
+            continue;
+        }
+        for (piece, seg) in &word {
+            push(&mut lines, piece, seg);
+        }
+        used += cells(&whole);
     }
     lines
 }
@@ -761,18 +785,23 @@ pub struct Markdown {
     pub source: String,
     pub scroll: usize,
     /// Keep the end in view as text streams in (until the user scrolls up).
+    /// Text given at the start opens at its top (notes, a document); an empty
+    /// one, to be streamed into, follows from the start.
     pub follow: bool,
     pub height: Option<u16>,
+    /// The last paint showed the end: text added then keeps the end in view.
+    at_end: Cell<bool>,
     cache: RefCell<MdCache>,
 }
 
 impl Markdown {
     pub fn new(source: String) -> Self {
         Self {
+            follow: source.is_empty(),
             source,
             scroll: 0,
-            follow: true,
             height: None,
+            at_end: Cell::new(true),
             cache: RefCell::new(MdCache::default()),
         }
     }
@@ -789,11 +818,30 @@ impl Markdown {
         }
     }
 
+    /// The first line to show, remembering whether that shows the end.
+    fn first_shown(&self, total: usize, visible: usize) -> usize {
+        let first = self.offset(total, visible);
+        self.at_end.set(first + visible >= total);
+        first
+    }
+
+    /// More text came: if the end was in view, keep it there.
+    fn grew(&mut self) {
+        if self.at_end.get() {
+            self.follow = true;
+        }
+    }
+
     /// Keep scroll position and cache when the text is replaced.
     pub fn carry(&mut self, old: &Markdown) {
         self.scroll = old.scroll;
         self.follow = old.follow;
+        self.at_end.set(old.at_end.get());
         self.cache = old.cache.clone();
+        // The old text with more after it is text streaming in.
+        if self.source.len() > old.source.len() && self.source.starts_with(&old.source) {
+            self.grew();
+        }
     }
 }
 
@@ -818,7 +866,7 @@ impl Widget for Markdown {
         let t = p.theme;
         let bg = super::behind(frame, area.x, area.y, t.bg);
         let lines = self.lines(area.width.saturating_sub(1).max(4), t.dark);
-        let first = self.offset(lines.len(), usize::from(area.height));
+        let first = self.first_shown(lines.len(), usize::from(area.height));
         let text = Rect {
             width: area.width.saturating_sub(1),
             ..area
@@ -881,6 +929,7 @@ impl Widget for Markdown {
     fn call(&mut self, method: &str, args: &Value) -> crate::Result<Value> {
         match method {
             "append" => {
+                self.grew();
                 self.source.push_str(args.as_str().unwrap_or_default());
                 Ok(Value::Null)
             }
@@ -905,6 +954,71 @@ impl Widget for Markdown {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn punctuation_stays_with_its_link() {
+        let src = "*Damaged Helmet* by theblueturtle_ ([CC BY-NC 4.0](https://example.com/a)), rebuilt by ctxwing ([CC BY 4.0](https://example.com/b)): مرحبا (**بكم**). 日本語「[リンク](https://example.com/c)」です。";
+        for width in 8..60 {
+            let lines = plain(src, width);
+            for l in &lines {
+                let t = l.trim();
+                assert!(
+                    !t.starts_with(')')
+                        && !t.starts_with(',')
+                        && !t.starts_with(':')
+                        && !t.ends_with('('),
+                    "width {width}: {lines:#?}"
+                );
+                assert!(
+                    cells(l.trim_end()) <= usize::from(width),
+                    "width {width}: {l:?}"
+                );
+            }
+            let all: String = lines.join(" ");
+            // (Narrower than its longest word, a word is cut on purpose.)
+            for w in ["theblueturtle_", "ctxwing", "مرحبا", "بكم", "リンク"]
+                .into_iter()
+                .filter(|_| width >= 16)
+            {
+                assert!(all.contains(w), "width {width}: {w} kept: {lines:#?}");
+            }
+        }
+    }
+
+    #[test]
+    fn notes_open_at_the_top_and_streams_follow_the_end() {
+        let long: String = (1..=40)
+            .map(|i| format!("Line {i} مرحبا 日本語 नमस्ते\n\n"))
+            .collect();
+        // Notes given at the start open at their top.
+        let mut notes = Markdown::new(format!("# Title\n\n{long}"));
+        assert_eq!(notes.first_shown(80, 10), 0);
+        // Reading the top, more text doesn't pull the view away.
+        notes.call("append", &json!("more")).unwrap();
+        assert_eq!(notes.first_shown(82, 10), 0);
+
+        // An empty one, streamed into, keeps the end in view.
+        let mut stream = Markdown::new(String::new());
+        stream.call("append", &json!(long.clone())).unwrap();
+        assert_eq!(stream.first_shown(80, 10), 70);
+
+        // Short text (all in view) that then grows: it streams, so it follows.
+        let mut short = Markdown::new("# Answer\n".into());
+        assert_eq!(short.first_shown(2, 10), 0);
+        short.call("append", &json!(long.clone())).unwrap();
+        assert_eq!(short.first_shown(82, 10), 72);
+
+        // The same, as a new version of the text (update): it follows too…
+        let old = Markdown::new("# Answer\n".into());
+        old.first_shown(2, 10);
+        let mut new = Markdown::new(format!("# Answer\n{long}"));
+        new.carry(&old);
+        assert_eq!(new.first_shown(82, 10), 72);
+        // …but other text in its place, read from the top, stays at the top.
+        let mut other = Markdown::new(format!("# Other\n{long}"));
+        other.carry(&notes);
+        assert_eq!(other.first_shown(82, 10), 0);
+    }
 
     fn plain(src: &str, width: u16) -> Vec<String> {
         render(src, width, true)

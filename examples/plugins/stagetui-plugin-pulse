@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A tiny add-on: a pulsing heart. Click it, or press space, to change its color.
+"""A tiny add-on: a pulsing circle. Click it, or press space, to change its color.
 
 Try it:  STAGETUI_PLUGIN_PATH=examples/plugins python examples/10_plugins.py
 """

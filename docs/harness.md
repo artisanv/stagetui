@@ -185,6 +185,8 @@ Viewer().run()
 ## Markdown on its own: `StageMarkdown`
 
 `StageMarkdown(text)` shows a Markdown document; `md.append(chunk)` streams more in.
+A document given at the start opens at its top. While its end is in view, text
+streamed in keeps the end in view (scroll up to read, and it stays put).
 
 ## A real shell: `StageTerminal`
 

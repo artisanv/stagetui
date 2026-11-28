@@ -548,13 +548,16 @@ impl Widget for PluginView {
             && pic.height < area.height
         {
             let y = area.bottom() - 1;
-            frame.put_str(
-                area.x + 1,
-                y,
-                &status,
-                area.width.saturating_sub(2),
-                style(t.muted),
-            );
+            // Shaped and in reading order, like the bar: file names and page
+            // titles can be Arabic.
+            let room = area.width.saturating_sub(2);
+            if let Some(line) =
+                text::layout(&status, usize::from(room.max(1)), text::Direction::Ltr)
+                    .into_iter()
+                    .next()
+            {
+                frame.put_line(area.x + 1, y, room, &line, t.muted, t.bg, false);
+            }
         }
     }
 
