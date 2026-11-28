@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `examples/14_helmet.py`: the *Damaged Helmet*, a real glTF model with pictures on
+  its surface. It downloads the free Khronos sample once (it is not part of stagetui),
+  or takes a path to it.
+
 ## [1.0.0] — 2026-11-28
 
 stagetui 1.0: the first stable release. Everything in the docs works today on

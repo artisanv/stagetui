@@ -331,6 +331,8 @@ Look().run()
 ```
 
 `examples/13_3d.py` is a ready-made viewer (with no file, it makes a colorful knot).
+`examples/14_helmet.py` shows a real model with pictures on its surface: the free
+*Damaged Helmet* sample from Khronos, downloaded the first time you run it.
 
 Install it with `pip install stagetui-3d` (or `pip install "stagetui[3d]"`) — or
 just open a 3D pane and say yes when stagetui asks.

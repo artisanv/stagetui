@@ -137,7 +137,7 @@ itself. Run any of them with `python examples/<name>.py` — click a picture to 
 | 3D models you turn with the mouse | Pictures drawn with code |
 |---|---|
 | [![A colorful knot in 3D over a floor grid, with notes on the side](https://raw.githubusercontent.com/artisanv/stagetui/main/docs/images/3d.png)](https://github.com/artisanv/stagetui/blob/main/examples/13_3d.py) | [![A line chart and a glowing sun, drawn by Python code](https://raw.githubusercontent.com/artisanv/stagetui/main/docs/images/canvas.png)](https://github.com/artisanv/stagetui/blob/main/examples/04_canvas.py) |
-| `13_3d.py` — glTF, OBJ and STL; needs `pip install stagetui-3d` | `04_canvas.py` — charts and drawings, no image files |
+| `13_3d.py` — glTF, OBJ and STL; needs `pip install stagetui-3d`. `14_helmet.py` shows a real model with pictures on it | `04_canvas.py` — charts and drawings, no image files |
 
 | Every world language | Add-ons: yours, and ours |
 |---|---|

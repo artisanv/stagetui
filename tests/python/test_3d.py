@@ -6,6 +6,7 @@ job builds it and points STAGETUI_PLUGIN_PATH at it.
 
 import base64
 import json
+import runpy
 import struct
 import time
 from pathlib import Path
@@ -16,6 +17,7 @@ from stagetui import StageApp, StagePane
 
 # A name in several scripts: paths with any letters must work.
 NAME = "مَرْحَبًا Hello 日本語 नमस्ते"
+ROOT = Path(__file__).parents[2]
 
 
 def cube_obj(path: Path) -> Path:
@@ -239,3 +241,41 @@ def test_a_pane_without_a_model_asks_for_one(models: dict[str, Path]) -> None:
         # Its usual keys are back.
         d.press("w")
         assert until(d, lambda: model.call("state")["wireframe"] is True)
+
+
+def test_the_helmet_example_shows_a_model_it_is_given(models: dict[str, Path]) -> None:
+    """examples/14_helmet.py with a file of its own: nothing downloaded, the model shows."""
+    helmet = runpy.run_path(str(ROOT / "examples" / "14_helmet.py"), run_name="example")["Helmet"]
+    with helmet(str(models["gltf"])).drive((110, 50)) as d:
+        node = lambda: d.query("#model")["children"][0]
+        assert until(d, lambda: node()["frames"] > 0), "a picture arrived"
+        assert node()["error"] is None
+        assert "theblueturtle_" in d.snapshot().text, "the credit is on screen"
+
+
+def test_the_helmet_example_downloads_once_and_explains_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The download (here from a local file:// address, so no internet is needed)."""
+    example = runpy.run_path(str(ROOT / "examples" / "14_helmet.py"), run_name="example")
+    helmet = example["helmet"]
+    source = tmp_path / f"{NAME}.glb"
+    source.write_bytes(b"glTF" + bytes(60))
+    kept = tmp_path / "kept.glb"
+    helmet.__globals__["KEPT"] = kept
+    helmet.__globals__["URL"] = source.as_uri()
+    assert helmet() == str(kept) and kept.read_bytes() == source.read_bytes()
+    assert "100%" in capsys.readouterr().out
+    source.unlink()
+    assert helmet() == str(kept), "kept: no second download"
+
+    kept.unlink()
+    with pytest.raises(SystemExit) as gone:
+        helmet()
+    assert "Could not download the helmet" in str(gone.value) and "Fix:" in str(gone.value)
+    assert not kept.exists() and not kept.with_suffix(".part").exists()
+
+    source.write_text("<html>not a model</html>", encoding="utf-8")
+    with pytest.raises(SystemExit) as wrong:
+        helmet()
+    assert "not a .glb model" in str(wrong.value) and not kept.exists()
